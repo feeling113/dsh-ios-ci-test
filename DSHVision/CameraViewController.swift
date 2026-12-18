@@ -672,8 +672,8 @@ final class CameraViewController: UIViewController, ARSCNViewDelegate, AVCapture
         }
 
         let geometry = anchor.geometry
-        let vertexCount = geometry.vertexCount
         let vertices = geometry.vertices
+        let vertexCount = vertices.count
         let transform = anchor.transform
         let camera = frame.camera
         let viewSize = cachedSize
