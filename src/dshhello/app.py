@@ -24,6 +24,7 @@ from ctypes import (
     c_int16,
     c_long,
     c_size_t,
+    c_ulong,
     c_void_p,
 )
 
@@ -682,6 +683,7 @@ class DSHHello(toga.App):
 
         self._using_front = True
         self._ar_active = True
+        self._pending = None
         self._ar_view.hidden = False
         config = ARFaceTrackingConfiguration.alloc().init()
         try:
@@ -779,9 +781,11 @@ class DSHHello(toga.App):
     def _ar_build_edges(self, geom):
         """读取三角面索引并缓存去重后的边（顶点索引对）。"""
         try:
-            tri_count = int(_resolve(geom.triangleCount))
-            raw = _resolve(geom.triangleIndices)
-            addr = raw if isinstance(raw, int) else ctypes.cast(raw, c_void_p).value
+            # ARKit 的 const 指针 getter 编码（r^...）Rubicon 解析会报
+            # "Unknown encoding"，改为自己用 send_message 指定 restype。
+            tri_count = int(send_message(geom, b"triangleCount", restype=c_ulong, argtypes=[]))
+            raw = send_message(geom, b"triangleIndices", restype=c_void_p, argtypes=[])
+            addr = raw.value if isinstance(raw, c_void_p) else (raw or 0)
             if not addr or tri_count <= 0:
                 return []
             idx = ctypes.cast(c_void_p(addr), POINTER(c_int16))
@@ -804,9 +808,9 @@ class DSHHello(toga.App):
         camera = _resolve(frame.camera)
         view_size = self._ar_view.bounds.size
         geom = _resolve(anchor.geometry)
-        vcount = int(_resolve(geom.vertexCount))
-        raw_v = _resolve(geom.vertices)
-        addr = raw_v if isinstance(raw_v, int) else ctypes.cast(raw_v, c_void_p).value
+        vcount = int(send_message(geom, b"vertexCount", restype=c_ulong, argtypes=[]))
+        raw_v = send_message(geom, b"vertices", restype=c_void_p, argtypes=[])
+        addr = raw_v.value if isinstance(raw_v, c_void_p) else (raw_v or 0)
         if not addr or vcount <= 0:
             return
         verts = ctypes.cast(c_void_p(addr), POINTER(_Simd3))
