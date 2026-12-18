@@ -12,6 +12,7 @@ DSH Hello - 实时摄像头 + 端侧 AI 人脸特征 / 物体识别演示（iOS�
 from __future__ import annotations
 
 import ctypes
+import math
 import time
 from ctypes import (
     POINTER,
@@ -19,6 +20,9 @@ from ctypes import (
     c_bool,
     c_char_p,
     c_double,
+    c_float,
+    c_int16,
+    c_long,
     c_size_t,
     c_void_p,
 )
@@ -29,6 +33,7 @@ from toga.style.pack import COLUMN
 from rubicon.objc import (
     CGPointMake,
     CGRectMake,
+    CGSize,
     SEL,
     Block,
     NSObject,
@@ -36,6 +41,8 @@ from rubicon.objc import (
     ObjCInstance,
     ObjCProtocol,
     objc_method,
+    py_from_ns,
+    send_message,
 )
 
 APP_INSTANCE = None
@@ -57,6 +64,8 @@ _Vision = _load_framework("Vision")
 _CoreMedia = _load_framework("CoreMedia")
 _CoreVideo = _load_framework("CoreVideo")
 _QuartzCore = _load_framework("QuartzCore")
+_ARKit = _load_framework("ARKit")
+_SceneKit = _load_framework("SceneKit")
 
 _libc = ctypes.CDLL(None)
 _libc.dispatch_queue_create.argtypes = [c_char_p, c_void_p]
@@ -85,6 +94,20 @@ class _CGPoint(Structure):
     _fields_ = [("x", c_double), ("y", c_double)]
 
 
+class _Simd3(Structure):
+    # simd_float3: 16 字节（3 个 float + 对齐填充）
+    _fields_ = [("x", c_float), ("y", c_float), ("z", c_float), ("_pad", c_float)]
+
+
+class _Simd4(Structure):
+    _fields_ = [("x", c_float), ("y", c_float), ("z", c_float), ("w", c_float)]
+
+
+class _Mat4(Structure):
+    # simd_float4x4: 列主序 4 个 float4
+    _fields_ = [("c0", _Simd4), ("c1", _Simd4), ("c2", _Simd4), ("c3", _Simd4)]
+
+
 UIView = ObjCClass("UIView")
 UILabel = ObjCClass("UILabel")
 UIButton = ObjCClass("UIButton")
@@ -106,6 +129,14 @@ AVCaptureVideoDataOutputSampleBufferDelegate = ObjCProtocol(
 VNImageRequestHandler = ObjCClass("VNImageRequestHandler")
 VNDetectFaceLandmarksRequest = ObjCClass("VNDetectFaceLandmarksRequest")
 VNClassifyImageRequest = ObjCClass("VNClassifyImageRequest")
+
+# ARKit / SceneKit / Foundation
+ARSCNView = ObjCClass("ARSCNView")
+ARSession = ObjCClass("ARSession")
+ARFaceTrackingConfiguration = ObjCClass("ARFaceTrackingConfiguration")
+ARFaceAnchor = ObjCClass("ARFaceAnchor")
+SCNScene = ObjCClass("SCNScene")
+NSTimer = ObjCClass("NSTimer")
 
 
 OBJECT_NAMES_ZH = {
@@ -183,6 +214,69 @@ class _ButtonTarget(NSObject):
             app._switch_camera()
 
 
+class _TimerTarget(NSObject):
+    @objc_method
+    def onTick_(self, timer) -> None:
+        app = APP_INSTANCE
+        if app is not None:
+            app._on_ar_tick()
+
+
+# ARKit blendShapes 英文键 -> 中文
+BLEND_ZH = {
+    "jawOpen": "张嘴",
+    "jawForward": "下巴前伸",
+    "jawLeft": "下巴左偏",
+    "jawRight": "下巴右偏",
+    "mouthClose": "闭嘴",
+    "mouthFunnel": "嘟嘴",
+    "mouthPucker": "撅嘴",
+    "mouthSmileLeft": "微笑·左",
+    "mouthSmileRight": "微笑·右",
+    "mouthFrownLeft": "撇嘴·左",
+    "mouthFrownRight": "撇嘴·右",
+    "mouthDimpleLeft": "嘴角窝·左",
+    "mouthDimpleRight": "嘴角窝·右",
+    "mouthStretchLeft": "嘴角拉·左",
+    "mouthStretchRight": "嘴角拉·右",
+    "mouthRollLower": "下唇内卷",
+    "mouthRollUpper": "上唇内卷",
+    "mouthShrugLower": "下唇耸",
+    "mouthShrugUpper": "上唇耸",
+    "mouthPressLeft": "抿嘴·左",
+    "mouthPressRight": "抿嘴·右",
+    "mouthLowerDownLeft": "下唇下拉·左",
+    "mouthLowerDownRight": "下唇下拉·右",
+    "mouthUpperUpLeft": "上唇上提·左",
+    "mouthUpperUpRight": "上唇上提·右",
+    "tongueOut": "伸舌",
+    "eyeBlinkLeft": "左眼闭合",
+    "eyeBlinkRight": "右眼闭合",
+    "eyeWideLeft": "左眼睁大",
+    "eyeWideRight": "右眼睁大",
+    "eyeSquintLeft": "左眼眯",
+    "eyeSquintRight": "右眼眯",
+    "eyeLookUpLeft": "左眼上看",
+    "eyeLookUpRight": "右眼上看",
+    "eyeLookDownLeft": "左眼下看",
+    "eyeLookDownRight": "右眼下看",
+    "eyeLookInLeft": "左眼内看",
+    "eyeLookInRight": "右眼内看",
+    "eyeLookOutLeft": "左眼外看",
+    "eyeLookOutRight": "右眼外看",
+    "browDownLeft": "皱眉·左",
+    "browDownRight": "皱眉·右",
+    "browInnerUp": "挑眉·内",
+    "browOuterUpLeft": "挑眉·左",
+    "browOuterUpRight": "挑眉·右",
+    "cheekPuff": "鼓腮",
+    "cheekSquintLeft": "脸颊收紧·左",
+    "cheekSquintRight": "脸颊收紧·右",
+    "noseSneerLeft": "皱鼻·左",
+    "noseSneerRight": "皱鼻·右",
+}
+
+
 class DSHHello(toga.App):
     def startup(self):
         global APP_INSTANCE
@@ -217,6 +311,21 @@ class DSHHello(toga.App):
         self._shapes = {}
         self._feature_labels = {}
         self._colors_cg = {}
+
+        # ARKit (TrueDepth front camera) 状态
+        self._preview_host = None
+        self._ar_view = None
+        self._ar_supported = False
+        self._ar_active = False
+        self._ar_config = None
+        self._ar_mesh_layer = None
+        self._ar_edges = None
+        self._ar_timer = None
+        self._timer_target = None
+        self._ar_fps_count = 0
+        self._ar_fps_window_start = time.monotonic()
+        self._ar_fps_latest = 0.0
+        self._ar_last_status = None
 
         self._fallback_label = toga.Label("正在启动 AI 视觉识别…", style=Pack(margin=24))
         base = toga.Box(style=Pack(direction=COLUMN, margin=16, gap=8))
@@ -253,6 +362,13 @@ class DSHHello(toga.App):
         root.autoresizingMask = 18
         uiwin.addSubview_(root)
         self._root_view = root
+
+        # 预览容器：后置 = AVPreviewLayer，前置 = ARSCNView（ARKit TrueDepth 人脸追踪）
+        preview_host = UIView.alloc().initWithFrame_(bounds)
+        preview_host.backgroundColor = ui_black
+        preview_host.autoresizingMask = 18
+        root.addSubview_(preview_host)
+        self._preview_host = preview_host
 
         header = UILabel.alloc().initWithFrame_(CGRectMake(12.0, 54.0, W - 132.0, 34.0))
         header.text = "AI 视觉识别 · 检测 -- 帧/秒"
@@ -321,9 +437,9 @@ class DSHHello(toga.App):
         session.addOutput_(output)
 
         preview = AVCaptureVideoPreviewLayer.alloc().initWithSession_(session)
-        preview.frame = root.bounds
+        preview.frame = preview_host.bounds
         preview.videoGravity = "AVLayerVideoGravityResizeAspectFill"
-        root.layer.insertSublayer_atIndex_(preview, 0)
+        preview_host.layer.addSublayer_(preview)
 
         queue_ptr = _libc.dispatch_queue_create(b"dshhello.camera.frames", None)
         self._queue = ObjCInstance(queue_ptr)
@@ -335,6 +451,7 @@ class DSHHello(toga.App):
         self._preview = preview
 
         self._setup_feature_overlays(root)
+        self._setup_ar_layer(root)
         self._configure_rotation()
 
         auth = AVCaptureDevice.authorizationStatusForMediaType_("vide")
@@ -485,40 +602,293 @@ class DSHHello(toga.App):
             except Exception:
                 pass
 
+    def _setup_ar_layer(self, root):
+        """创建 ARSCNView（隐藏）与 AR 网格叠加层；定时器驱动 AR 帧处理。"""
+        try:
+            preview_host = self._preview_host
+            ar_view = ARSCNView.alloc().initWithFrame_(preview_host.bounds)
+            ar_view.autoresizingMask = 18
+            ar_view.hidden = True
+            try:
+                ar_view.scene = _resolve(SCNScene.scene)
+            except Exception:
+                pass
+            preview_host.addSubview_(ar_view)
+            self._ar_view = ar_view
+            self._ar_supported = bool(_resolve(ARFaceTrackingConfiguration.isSupported))
+        except Exception as exc:
+            print(f"ARSCNView init error: {exc!r}", flush=True)
+            self._ar_supported = False
+
+        try:
+            mesh = CAShapeLayer.alloc().init()
+            mesh.frame = root.bounds
+            mesh.fillColor = None
+            mesh.strokeColor = self._colors_cg["eye"]
+            mesh.lineWidth = 1.1
+            mesh.lineCap = "round"
+            mesh.lineJoin = "round"
+            mesh.hidden = True
+            root.layer.insertSublayer_atIndex_(mesh, len(self._shapes) + 1)
+            self._ar_mesh_layer = mesh
+        except Exception as exc:
+            print(f"AR mesh layer init error: {exc!r}", flush=True)
+
+        try:
+            self._timer_target = _TimerTarget.alloc().init()
+            self._ar_timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+                0.03, self._timer_target, SEL("onTick:"), None, True
+            )
+        except Exception as exc:
+            print(f"AR timer init error: {exc!r}", flush=True)
+
     def _switch_camera(self):
         try:
-            if self._session is None:
-                return
-            new_front = not self._using_front
-            device = self._camera_device(front=new_front)
-            if device is None:
-                self._set_status("未找到%s摄像头" % ("前置" if new_front else "后置"))
-                return
-            new_input = AVCaptureDeviceInput.deviceInputWithDevice_error_(device, None)
-            if new_input is None:
-                self._set_status("无法切换摄像头")
-                return
-
-            session = self._session
-            old_input = self._input
-            session.beginConfiguration()
-            if old_input is not None:
-                session.removeInput_(old_input)
-            if session.canAddInput_(new_input):
-                session.addInput_(new_input)
-                self._input = new_input
-                self._using_front = new_front
-                self._last_object = None
-                self._set_status("已切换到%s摄像头" % ("前置" if new_front else "后置"))
+            if self._ar_active:
+                self._leave_ar_mode()
             else:
-                if old_input is not None and session.canAddInput_(old_input):
-                    session.addInput_(old_input)
-                self._set_status("无法切换摄像头")
-            session.commitConfiguration()
-            self._configure_rotation()
+                self._enter_ar_mode()
         except Exception as exc:
             print(f"switch camera error: {exc!r}", flush=True)
             self._set_status(f"切换摄像头失败: {exc!r}")
+
+    def _enter_ar_mode(self):
+        if not self._ar_supported or self._ar_view is None:
+            self._set_status("当前设备不支持 ARKit 人脸追踪（需要原深感前置摄像头）")
+            return
+        try:
+            if self._session is not None:
+                self._session.stopRunning()
+        except Exception as exc:
+            print(f"stop AV session error: {exc!r}", flush=True)
+        if self._preview is not None:
+            self._preview.hidden = True
+        for shape in self._shapes.values():
+            shape.hidden = True
+        for label in self._feature_labels.values():
+            label.hidden = True
+        if self._ar_mesh_layer is not None:
+            self._ar_mesh_layer.hidden = True
+        self._status.hidden = True
+        self._status_visible = False
+        self._last_status_text = None
+        self._last_object = None
+        self._ar_last_status = None
+        self._last_header_text = None
+        self._ar_edges = None
+        self._ar_fps_count = 0
+        self._ar_fps_window_start = time.monotonic()
+        self._ar_fps_latest = 0.0
+
+        self._using_front = True
+        self._ar_active = True
+        self._ar_view.hidden = False
+        config = ARFaceTrackingConfiguration.alloc().init()
+        try:
+            config.maximumNumberOfTrackedFaces = 1
+        except Exception:
+            pass
+        self._ar_config = config
+        self._ar_view.session.runWithConfiguration_options_(config, 0)
+        self._header.text = "AR 人脸追踪 · 等待人脸…"
+
+    def _leave_ar_mode(self):
+        try:
+            if self._ar_view is not None:
+                self._ar_view.session.pause()
+                self._ar_view.hidden = True
+        except Exception as exc:
+            print(f"pause AR session error: {exc!r}", flush=True)
+        if self._ar_mesh_layer is not None:
+            self._ar_mesh_layer.hidden = True
+        self._ar_active = False
+        self._using_front = False
+        self._last_header_text = None
+        self._last_status_text = None
+        if self._preview is not None:
+            self._preview.hidden = False
+        try:
+            self._session.startRunning()
+        except Exception as exc:
+            print(f"restart AV session error: {exc!r}", flush=True)
+        self._configure_rotation()
+        self._set_status("已切换到后置摄像头（Vision 关键点）")
+
+    # ------------------------------------------------------------------
+    # ARKit 人脸追踪（前置 TrueDepth；由 NSTimer 定时驱动，主线程执行）
+    # ------------------------------------------------------------------
+    def _on_ar_tick(self):
+        if not self._ar_active or self._ar_view is None:
+            return
+        try:
+            frame = _resolve(self._ar_view.session.currentFrame)
+            if frame is None:
+                return
+
+            done_at = time.monotonic()
+            self._ar_fps_count += 1
+            elapsed = done_at - self._ar_fps_window_start
+            if elapsed >= 1.0:
+                self._ar_fps_latest = self._ar_fps_count / elapsed
+                self._ar_fps_count = 0
+                self._ar_fps_window_start = done_at
+            fps = self._ar_fps_latest
+            header_text = (
+                f"AR 人脸追踪 · 检测 {fps:.1f} 帧/秒" if fps > 0
+                else "AR 人脸追踪 · 检测 -- 帧/秒"
+            )
+            if header_text != self._last_header_text:
+                self._last_header_text = header_text
+                self._header.text = header_text
+
+            face_anchor = None
+            anchors = _resolve(frame.anchors)
+            if anchors is not None:
+                for a in anchors:
+                    try:
+                        if a.isKindOfClass_(ARFaceAnchor):
+                            face_anchor = a
+                            break
+                    except Exception:
+                        continue
+
+            if face_anchor is None:
+                if self._ar_mesh_layer is not None and not self._ar_mesh_layer.hidden:
+                    self._ar_mesh_layer.hidden = True
+                self._ar_show_status(None)
+                return
+
+            self._ar_draw_face(frame, face_anchor)
+        except Exception as exc:
+            print(f"AR tick error: {exc!r}", flush=True)
+            self._ar_show_status(f"AR 识别出错: {exc!r}")
+
+    def _ar_show_status(self, text):
+        if text is None:
+            if self._status_visible:
+                self._status.hidden = True
+                self._status_visible = False
+                self._ar_last_status = None
+            return
+        if (not self._status_visible) or text != self._ar_last_status:
+            self._status.text = text
+            self._status.hidden = False
+            self._status_visible = True
+            self._ar_last_status = text
+
+    def _ar_build_edges(self, geom):
+        """读取三角面索引并缓存去重后的边（顶点索引对）。"""
+        try:
+            tri_count = int(_resolve(geom.triangleCount))
+            raw = _resolve(geom.triangleIndices)
+            addr = raw if isinstance(raw, int) else ctypes.cast(raw, c_void_p).value
+            if not addr or tri_count <= 0:
+                return []
+            idx = ctypes.cast(c_void_p(addr), POINTER(c_int16))
+            edges = set()
+            for i in range(tri_count):
+                a = int(idx[3 * i])
+                b = int(idx[3 * i + 1])
+                c = int(idx[3 * i + 2])
+                if a < 0 or b < 0 or c < 0:
+                    continue
+                edges.add((a, b) if a < b else (b, a))
+                edges.add((b, c) if b < c else (c, b))
+                edges.add((a, c) if a < c else (c, a))
+            return list(edges)
+        except Exception as exc:
+            print(f"AR edges error: {exc!r}", flush=True)
+            return []
+
+    def _ar_draw_face(self, frame, anchor):
+        camera = _resolve(frame.camera)
+        view_size = self._ar_view.bounds.size
+        geom = _resolve(anchor.geometry)
+        vcount = int(_resolve(geom.vertexCount))
+        raw_v = _resolve(geom.vertices)
+        addr = raw_v if isinstance(raw_v, int) else ctypes.cast(raw_v, c_void_p).value
+        if not addr or vcount <= 0:
+            return
+        verts = ctypes.cast(c_void_p(addr), POINTER(_Simd3))
+
+        # 人脸锚点的世界变换矩阵（列主序）
+        m = send_message(anchor, b"transform", restype=_Mat4, argtypes=[])
+        c0, c1, c2, c3 = m.c0, m.c1, m.c2, m.c3
+
+        projected = []
+        proj = _Simd3(0.0, 0.0, 0.0, 0.0)
+        for i in range(vcount):
+            v = verts[i]
+            wx = c0.x * v.x + c1.x * v.y + c2.x * v.z + c3.x
+            wy = c0.y * v.x + c1.y * v.y + c2.y * v.z + c3.y
+            wz = c0.z * v.x + c1.z * v.y + c2.z * v.z + c3.z
+            try:
+                p = send_message(
+                    camera,
+                    b"projectPoint:orientation:viewportSize:",
+                    _Simd3(wx, wy, wz, 0.0),
+                    c_long(1),  # UIInterfaceOrientationPortrait
+                    view_size,
+                    restype=_Simd3,
+                    argtypes=[_Simd3, c_long, CGSize],
+                )
+                px, py = float(p.x), float(p.y)
+                if math.isfinite(px) and math.isfinite(py) and -2000.0 < px < 6000.0 and -2000.0 < py < 6000.0:
+                    projected.append((px, py))
+                else:
+                    projected.append(None)
+            except Exception:
+                projected.append(None)
+
+        if self._ar_edges is None:
+            self._ar_edges = self._ar_build_edges(geom)
+
+        # 画线框：眼睛、眉毛、嘴唇附近的顶点密度更高，轮廓自然更细
+        path = _resolve(UIBezierPath.bezierPath)
+        has_any = False
+        for a, b in self._ar_edges:
+            if a >= vcount or b >= vcount:
+                continue
+            pa = projected[a]
+            pb = projected[b]
+            if pa is None or pb is None:
+                continue
+            path.moveToPoint_(CGPointMake(pa[0], pa[1]))
+            path.addLineToPoint_(CGPointMake(pb[0], pb[1]))
+            has_any = True
+        if has_any and self._ar_mesh_layer is not None:
+            self._ar_mesh_layer.path = _resolve(path.CGPath)
+            self._ar_mesh_layer.hidden = False
+
+        # blendShapes 表情
+        expr_text = "自然"
+        try:
+            blend = _resolve(anchor.blendShapes)
+            if blend is not None:
+                active = []
+                keys = _resolve(blend.allKeys)
+                if keys is not None:
+                    for k in keys:
+                        key = str(k)
+                        val_obj = _resolve(blend.objectForKey_(key))
+                        try:
+                            val = float(py_from_ns(val_obj))
+                        except Exception:
+                            try:
+                                val = float(val_obj)
+                            except Exception:
+                                continue
+                        if val >= 0.12:
+                            active.append((val, key))
+                active.sort(reverse=True)
+                if active:
+                    expr_text = " · ".join(
+                        f"{BLEND_ZH.get(k, k)} {v:.2f}" for v, k in active[:3]
+                    )
+        except Exception as exc:
+            print(f"blendShapes error: {exc!r}", flush=True)
+
+        self._ar_show_status(f"ARKit 网格 {vcount} 点 · 表情: {expr_text}")
 
     def _run_on_main(self, func):
         try:
@@ -766,6 +1136,8 @@ class DSHHello(toga.App):
         pending = self._pending
         self._pending = None
         if pending is None:
+            return
+        if self._ar_active:
             return
         if "error" in pending:
             msg = f"识别出错: {pending['error']}"
