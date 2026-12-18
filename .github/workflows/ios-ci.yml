@@ -77,7 +77,8 @@ jobs:
             SYMROOT="$PWD/out" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_IDENTITY="-" \
+            EXPANDED_CODE_SIGN_IDENTITY="-" \
             ENABLE_USER_SCRIPT_SANDBOXING=NO \
             build
 
