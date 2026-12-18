@@ -413,7 +413,7 @@ class DSHHello(toga.App):
         mesh_button.layer.cornerRadius = 8.0
         mesh_button.layer.masksToBounds = True
         mesh_button.addTarget(self._switch_target, action=SEL("onToggleMesh:"), forControlEvents=64)
-        mesh_button.hidden = True
+        mesh_button.setHidden_(True)
         root.addSubview_(mesh_button)
         self._mesh_button = mesh_button
 
@@ -538,7 +538,7 @@ class DSHHello(toga.App):
             shape.lineWidth = width
             shape.lineCap = "round"
             shape.lineJoin = "round"
-            shape.hidden = True
+            shape.setHidden_(True)
             root.layer.insertSublayer_atIndex_(shape, idx)
             self._shapes[name] = shape
 
@@ -551,7 +551,7 @@ class DSHHello(toga.App):
             }[name]
             label = UILabel.alloc().initWithFrame_(CGRectMake(0.0, 0.0, 30.0, 15.0))
             label.userInteractionEnabled = False
-            label.hidden = True
+            label.setHidden_(True)
             label.text = text
             label.textColor = _resolve(UIColor.blackColor)
             label.backgroundColor = ui_colors[color_key]
@@ -615,7 +615,7 @@ class DSHHello(toga.App):
     def _set_status(self, text: str):
         if self._status is not None:
             self._status.text = text
-            self._status.hidden = False
+            self._status.setHidden_(False)
             self._status_visible = True
         else:
             try:
@@ -629,7 +629,7 @@ class DSHHello(toga.App):
             preview_host = self._preview_host
             ar_view = ARSCNView.alloc().initWithFrame_(preview_host.bounds)
             ar_view.autoresizingMask = 18
-            ar_view.hidden = True
+            ar_view.setHidden_(True)
             try:
                 ar_view.scene = _resolve(SCNScene.scene)
             except Exception:
@@ -646,10 +646,11 @@ class DSHHello(toga.App):
             mesh.frame = root.bounds
             mesh.fillColor = None
             mesh.strokeColor = self._colors_cg["eye"]
-            mesh.lineWidth = 1.1
+            mesh.lineWidth = 1.5
+            mesh.zPosition = 10.0
             mesh.lineCap = "round"
             mesh.lineJoin = "round"
-            mesh.hidden = True
+            mesh.setHidden_(True)
             root.layer.insertSublayer_atIndex_(mesh, len(self._shapes) + 1)
             self._ar_mesh_layer = mesh
         except Exception as exc:
@@ -679,7 +680,7 @@ class DSHHello(toga.App):
             if self._mesh_button is not None:
                 self._mesh_button.setTitle("网格: 开" if self._show_mesh else "网格: 关", forState=0)
             if not self._show_mesh and self._ar_mesh_layer is not None:
-                self._ar_mesh_layer.hidden = True
+                self._ar_mesh_layer.setHidden_(True)
             self._ar_last_status = None
         except Exception as exc:
             print(f"toggle mesh error: {exc!r}", flush=True)
@@ -694,14 +695,14 @@ class DSHHello(toga.App):
         except Exception as exc:
             print(f"stop AV session error: {exc!r}", flush=True)
         if self._preview is not None:
-            self._preview.hidden = True
+            self._preview.setHidden_(True)
         for shape in self._shapes.values():
-            shape.hidden = True
+            shape.setHidden_(True)
         for label in self._feature_labels.values():
-            label.hidden = True
+            label.setHidden_(True)
         if self._ar_mesh_layer is not None:
-            self._ar_mesh_layer.hidden = True
-        self._status.hidden = True
+            self._ar_mesh_layer.setHidden_(True)
+        self._status.setHidden_(True)
         self._status_visible = False
         self._last_status_text = None
         self._last_object = None
@@ -715,9 +716,9 @@ class DSHHello(toga.App):
         self._using_front = True
         self._ar_active = True
         self._pending = None
-        self._ar_view.hidden = False
+        self._ar_view.setHidden_(False)
         if self._mesh_button is not None:
-            self._mesh_button.hidden = False
+            self._mesh_button.setHidden_(False)
             self._mesh_button.setTitle("网格: 开" if self._show_mesh else "网格: 关", forState=0)
         config = ARFaceTrackingConfiguration.alloc().init()
         try:
@@ -732,19 +733,19 @@ class DSHHello(toga.App):
         try:
             if self._ar_view is not None:
                 self._ar_view.session.pause()
-                self._ar_view.hidden = True
+                self._ar_view.setHidden_(True)
         except Exception as exc:
             print(f"pause AR session error: {exc!r}", flush=True)
         if self._ar_mesh_layer is not None:
-            self._ar_mesh_layer.hidden = True
+            self._ar_mesh_layer.setHidden_(True)
         if self._mesh_button is not None:
-            self._mesh_button.hidden = True
+            self._mesh_button.setHidden_(True)
         self._ar_active = False
         self._using_front = False
         self._last_header_text = None
         self._last_status_text = None
         if self._preview is not None:
-            self._preview.hidden = False
+            self._preview.setHidden_(False)
         try:
             self._session.startRunning()
         except Exception as exc:
@@ -793,8 +794,8 @@ class DSHHello(toga.App):
                         continue
 
             if face_anchor is None:
-                if self._ar_mesh_layer is not None and not self._ar_mesh_layer.hidden:
-                    self._ar_mesh_layer.hidden = True
+                if self._ar_mesh_layer is not None:
+                    self._ar_mesh_layer.setHidden_(True)
                 self._ar_show_status(None)
                 return
 
@@ -806,13 +807,13 @@ class DSHHello(toga.App):
     def _ar_show_status(self, text):
         if text is None:
             if self._status_visible:
-                self._status.hidden = True
+                self._status.setHidden_(True)
                 self._status_visible = False
                 self._ar_last_status = None
             return
         if (not self._status_visible) or text != self._ar_last_status:
             self._status.text = text
-            self._status.hidden = False
+            self._status.setHidden_(False)
             self._status_visible = True
             self._ar_last_status = text
 
@@ -873,8 +874,8 @@ class DSHHello(toga.App):
 
     def _ar_draw_face(self, frame, anchor):
         if not self._show_mesh:
-            if self._ar_mesh_layer is not None and not self._ar_mesh_layer.hidden:
-                self._ar_mesh_layer.hidden = True
+            if self._ar_mesh_layer is not None:
+                self._ar_mesh_layer.setHidden_(True)
             expr_text = self._ar_read_expressions(anchor)
             self._ar_show_status(f"3D 网格预览已关闭 · 表情: {expr_text}")
             return
@@ -931,6 +932,18 @@ class DSHHello(toga.App):
 
         if self._ar_edges is None:
             self._ar_edges = self._ar_build_edges(geom)
+        if valid > 0:
+            xs = [q[0] for q in projected if q is not None]
+            ys = [q[1] for q in projected if q is not None]
+            now_diag = time.monotonic()
+            if now_diag - getattr(self, "_ar_diag_at", 0.0) > 1.5:
+                self._ar_diag_at = now_diag
+                print(
+                    f"AR diag: valid={valid}/{vcount} bbox=({min(xs):.0f},{min(ys):.0f})-({max(xs):.0f},{max(ys):.0f}) "
+                    f"first_raw={first_raw} first_proj={first_proj} edges={len(self._ar_edges) if self._ar_edges else 0} "
+                    f"view={float(view_size.width):.0f}x{float(view_size.height):.0f}",
+                    flush=True,
+                )
 
         if valid == 0:
             now_diag = time.monotonic()
@@ -958,9 +971,17 @@ class DSHHello(toga.App):
             path.moveToPoint_(CGPointMake(pa[0], pa[1]))
             path.addLineToPoint_(CGPointMake(pb[0], pb[1]))
             has_any = True
+        # 调试：屏幕中心的十字标记，用于判断叠加层是否真的在 ARSCNView 之上
+        cx, cy = self._W / 2.0, self._H / 2.0
+        path.moveToPoint_(CGPointMake(cx - 15.0, cy))
+        path.addLineToPoint_(CGPointMake(cx + 15.0, cy))
+        path.moveToPoint_(CGPointMake(cx, cy - 15.0))
+        path.addLineToPoint_(CGPointMake(cx, cy + 15.0))
+        has_any = True
+
         if has_any and self._ar_mesh_layer is not None:
             self._ar_mesh_layer.path = _resolve(path.CGPath)
-            self._ar_mesh_layer.hidden = False
+            self._ar_mesh_layer.setHidden_(False)
         else:
             now_diag = time.monotonic()
             if now_diag - getattr(self, "_ar_diag_at", 0.0) > 1.5:
@@ -1227,7 +1248,7 @@ class DSHHello(toga.App):
             if msg != self._last_status_text:
                 self._last_status_text = msg
                 self._status.text = msg[:160]
-                self._status.hidden = False
+                self._status.setHidden_(False)
                 self._status_visible = True
             return
 
@@ -1245,38 +1266,35 @@ class DSHHello(toga.App):
 
         for name, shape in self._shapes.items():
             if not has_face:
-                if not shape.hidden:
-                    shape.hidden = True
+                shape.setHidden_(True)
                 continue
             if name == "face":
                 rect = pending.get("face_rect")
                 if rect is None:
-                    shape.hidden = True
+                    shape.setHidden_(True)
                     continue
                 x, y, w, h = rect
                 pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
                 cg = self._path_from_polylines([pts], close=True)
                 if cg is None:
-                    shape.hidden = True
+                    shape.setHidden_(True)
                     continue
                 shape.path = cg
-                shape.hidden = False
+                shape.setHidden_(False)
             else:
                 pts = features.get(name) or []
                 close = name not in ("left_brow", "right_brow", "nose")
                 cg = self._path_from_polylines([pts], close=close)
                 if cg is None:
-                    if not shape.hidden:
-                        shape.hidden = True
+                    shape.setHidden_(True)
                     continue
                 shape.path = cg
-                shape.hidden = False
+                shape.setHidden_(False)
 
         for name, label in self._feature_labels.items():
             pts = features.get(name) if has_face else None
             if not pts:
-                if not label.hidden:
-                    label.hidden = True
+                label.setHidden_(True)
                 continue
             xs = [p[0] for p in pts]
             ys = [p[1] for p in pts]
@@ -1298,7 +1316,7 @@ class DSHHello(toga.App):
             if ly < 92.0:
                 ly = min(ys) if name == "forehead" else 92.0
             label.frame = CGRectMake(lx, ly, lw, lh)
-            label.hidden = False
+            label.setHidden_(False)
 
         obj_text = pending.get("object")
         if has_face and obj_text:
@@ -1312,13 +1330,13 @@ class DSHHello(toga.App):
 
         if status is None:
             if self._status_visible:
-                self._status.hidden = True
+                self._status.setHidden_(True)
                 self._status_visible = False
                 self._last_status_text = None
         else:
             if (not self._status_visible) or status != self._last_status_text:
                 self._status.text = status
-                self._status.hidden = False
+                self._status.setHidden_(False)
                 self._status_visible = True
                 self._last_status_text = status
 
