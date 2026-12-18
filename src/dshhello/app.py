@@ -214,6 +214,12 @@ class _ButtonTarget(NSObject):
         if app is not None:
             app._switch_camera()
 
+    @objc_method
+    def onToggleMesh_(self, sender) -> None:
+        app = APP_INSTANCE
+        if app is not None:
+            app._toggle_mesh()
+
 
 class _TimerTarget(NSObject):
     @objc_method
@@ -327,6 +333,8 @@ class DSHHello(toga.App):
         self._ar_fps_window_start = time.monotonic()
         self._ar_fps_latest = 0.0
         self._ar_last_status = None
+        self._show_mesh = True
+        self._mesh_button = None
 
         self._fallback_label = toga.Label("正在启动 AI 视觉识别…", style=Pack(margin=24))
         base = toga.Box(style=Pack(direction=COLUMN, margin=16, gap=8))
@@ -396,6 +404,18 @@ class DSHHello(toga.App):
         button.addTarget(self._switch_target, action=SEL("onSwitch:"), forControlEvents=64)
         root.addSubview_(button)
         self._switch_button = button
+
+        mesh_button = UIButton.alloc().initWithFrame_(CGRectMake(W - 12.0 - btn_w, 94.0, btn_w, 34.0))
+        mesh_button.setTitle("网格: 开", forState=0)
+        mesh_button.setTitleColor(ui_white, forState=0)
+        mesh_button.titleLabel.font = UIFont.boldSystemFontOfSize_(14.0)
+        mesh_button.backgroundColor = _rgba(0.0, 0.0, 0.0, 0.55)
+        mesh_button.layer.cornerRadius = 8.0
+        mesh_button.layer.masksToBounds = True
+        mesh_button.addTarget(self._switch_target, action=SEL("onToggleMesh:"), forControlEvents=64)
+        mesh_button.hidden = True
+        root.addSubview_(mesh_button)
+        self._mesh_button = mesh_button
 
         status = UILabel.alloc().initWithFrame_(CGRectMake(12.0, H - 112.0, W - 24.0, 40.0))
         status.text = "正在启动摄像头…"
@@ -653,6 +673,17 @@ class DSHHello(toga.App):
             print(f"switch camera error: {exc!r}", flush=True)
             self._set_status(f"切换摄像头失败: {exc!r}")
 
+    def _toggle_mesh(self):
+        self._show_mesh = not self._show_mesh
+        try:
+            if self._mesh_button is not None:
+                self._mesh_button.setTitle("网格: 开" if self._show_mesh else "网格: 关", forState=0)
+            if not self._show_mesh and self._ar_mesh_layer is not None:
+                self._ar_mesh_layer.hidden = True
+            self._ar_last_status = None
+        except Exception as exc:
+            print(f"toggle mesh error: {exc!r}", flush=True)
+
     def _enter_ar_mode(self):
         if not self._ar_supported or self._ar_view is None:
             self._set_status("当前设备不支持 ARKit 人脸追踪（需要原深感前置摄像头）")
@@ -685,6 +716,9 @@ class DSHHello(toga.App):
         self._ar_active = True
         self._pending = None
         self._ar_view.hidden = False
+        if self._mesh_button is not None:
+            self._mesh_button.hidden = False
+            self._mesh_button.setTitle("网格: 开" if self._show_mesh else "网格: 关", forState=0)
         config = ARFaceTrackingConfiguration.alloc().init()
         try:
             config.maximumNumberOfTrackedFaces = 1
@@ -703,6 +737,8 @@ class DSHHello(toga.App):
             print(f"pause AR session error: {exc!r}", flush=True)
         if self._ar_mesh_layer is not None:
             self._ar_mesh_layer.hidden = True
+        if self._mesh_button is not None:
+            self._mesh_button.hidden = True
         self._ar_active = False
         self._using_front = False
         self._last_header_text = None
@@ -806,7 +842,43 @@ class DSHHello(toga.App):
             print(f"AR edges error: {exc!r}", flush=True)
             return []
 
+    def _ar_read_expressions(self, anchor):
+        expr_text = "自然"
+        try:
+            blend = _resolve(anchor.blendShapes)
+            if blend is not None:
+                active = []
+                keys = _resolve(blend.allKeys)
+                if keys is not None:
+                    for k in keys:
+                        key = str(k)
+                        val_obj = _resolve(blend.objectForKey_(key))
+                        try:
+                            val = float(py_from_ns(val_obj))
+                        except Exception:
+                            try:
+                                val = float(val_obj)
+                            except Exception:
+                                continue
+                        if val >= 0.12:
+                            active.append((val, key))
+                active.sort(reverse=True)
+                if active:
+                    expr_text = " · ".join(
+                        f"{BLEND_ZH.get(k, k)} {v:.2f}" for v, k in active[:3]
+                    )
+        except Exception as exc:
+            print(f"blendShapes error: {exc!r}", flush=True)
+        return expr_text
+
     def _ar_draw_face(self, frame, anchor):
+        if not self._show_mesh:
+            if self._ar_mesh_layer is not None and not self._ar_mesh_layer.hidden:
+                self._ar_mesh_layer.hidden = True
+            expr_text = self._ar_read_expressions(anchor)
+            self._ar_show_status(f"3D 网格预览已关闭 · 表情: {expr_text}")
+            return
+
         camera = _resolve(frame.camera)
         view_size = self._ar_view.bounds.size
         geom = _resolve(anchor.geometry)
@@ -898,35 +970,8 @@ class DSHHello(toga.App):
                 self._ar_show_status(msg)
             return
 
-        # blendShapes 表情
-        expr_text = "自然"
-        try:
-            blend = _resolve(anchor.blendShapes)
-            if blend is not None:
-                active = []
-                keys = _resolve(blend.allKeys)
-                if keys is not None:
-                    for k in keys:
-                        key = str(k)
-                        val_obj = _resolve(blend.objectForKey_(key))
-                        try:
-                            val = float(py_from_ns(val_obj))
-                        except Exception:
-                            try:
-                                val = float(val_obj)
-                            except Exception:
-                                continue
-                        if val >= 0.12:
-                            active.append((val, key))
-                active.sort(reverse=True)
-                if active:
-                    expr_text = " · ".join(
-                        f"{BLEND_ZH.get(k, k)} {v:.2f}" for v, k in active[:3]
-                    )
-        except Exception as exc:
-            print(f"blendShapes error: {exc!r}", flush=True)
-
-        self._ar_show_status(f"ARKit 网格 {vcount} 点 · 表情: {expr_text}")
+        expr_text = self._ar_read_expressions(anchor)
+        self._ar_show_status(f"3D 网格 {vcount} 点 · 表情: {expr_text}")
 
     def _run_on_main(self, func):
         try:
