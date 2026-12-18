@@ -109,6 +109,16 @@ class _Mat4(Structure):
     _fields_ = [("c0", _Simd4), ("c1", _Simd4), ("c2", _Simd4), ("c3", _Simd4)]
 
 
+class _Mat3(Structure):
+    # simd_float3x3: 3 列，每列 simd_float3（16 字节）
+    _fields_ = [("c0", _Simd3), ("c1", _Simd3), ("c2", _Simd3)]
+
+
+class _Affine(Structure):
+    # CGAffineTransform: a, b, c, d, tx, ty (CGFloat = double)
+    _fields_ = [("a", c_double), ("b", c_double), ("c", c_double), ("d", c_double), ("tx", c_double), ("ty", c_double)]
+
+
 UIView = ObjCClass("UIView")
 UILabel = ObjCClass("UILabel")
 UIButton = ObjCClass("UIButton")
@@ -890,9 +900,28 @@ class DSHHello(toga.App):
             return
         verts = ctypes.cast(c_void_p(addr), POINTER(_Simd3))
 
-        # 人脸锚点的世界变换矩阵（列主序）
-        m = send_message(anchor, b"transform", restype=_Mat4, argtypes=[])
-        c0, c1, c2, c3 = m.c0, m.c1, m.c2, m.c3
+        # 手动投影：ARKit 的 projectPoint 返回 simd_float3（HFA 结构体），
+        # 经 ctypes/objc_msgSend 返回全 0，改为自己算：
+        #   world = anchor.transform * local
+        #   cam   = inverse(camera.transform) * world
+        #   pixel = K * cam / depth，再用 ARFrame.displayTransform 映射到竖屏视口
+        m_anchor = send_message(anchor, b"transform", restype=_Mat4, argtypes=[])
+        m_cam = send_message(camera, b"transform", restype=_Mat4, argtypes=[])
+        k = send_message(camera, b"intrinsics", restype=_Mat3, argtypes=[])
+        res = send_message(camera, b"imageResolution", restype=CGSize, argtypes=[])
+        aff = send_message(
+            frame,
+            b"displayTransformWithOrientation:viewportSize:",
+            c_long(1),
+            view_size,
+            restype=_Affine,
+            argtypes=[c_long, CGSize],
+        )
+        fx, fy = float(k.c0.x), float(k.c1.y)
+        cx, cy = float(k.c2.x), float(k.c2.y)
+        img_w, img_h = float(res.width), float(res.height)
+        a0, a1, a2, a3 = m_anchor.c0, m_anchor.c1, m_anchor.c2, m_anchor.c3
+        q0, q1, q2, q3 = m_cam.c0, m_cam.c1, m_cam.c2, m_cam.c3
 
         projected = []
         valid = 0
@@ -905,21 +934,25 @@ class DSHHello(toga.App):
                 vx, vy, vz = float(v.x), float(v.y), float(v.z)
                 if i == 0:
                     first_raw = (vx, vy, vz)
-                wx = c0.x * vx + c1.x * vy + c2.x * vz + c3.x
-                wy = c0.y * vx + c1.y * vy + c2.y * vz + c3.y
-                wz = c0.z * vx + c1.z * vy + c2.z * vz + c3.z
-                p = send_message(
-                    camera,
-                    b"projectPoint:orientation:viewportSize:",
-                    _Simd3(wx, wy, wz, 0.0),
-                    c_long(1),  # UIInterfaceOrientationPortrait
-                    view_size,
-                    restype=_Simd3,
-                    argtypes=[_Simd3, c_long, CGSize],
-                )
-                px, py = float(p.x), float(p.y)
+                wx = a0.x * vx + a1.x * vy + a2.x * vz + a3.x
+                wy = a0.y * vx + a1.y * vy + a2.y * vz + a3.y
+                wz = a0.z * vx + a1.z * vy + a2.z * vz + a3.z
+                dx, dy, dz = wx - q3.x, wy - q3.y, wz - q3.z
+                xc = q0.x * dx + q0.y * dy + q0.z * dz
+                yc = q1.x * dx + q1.y * dy + q1.z * dz
+                zc = q2.x * dx + q2.y * dy + q2.z * dz
+                depth = -zc
+                if depth <= 1e-4:
+                    projected.append(None)
+                    continue
+                upx = fx * (xc / depth) + cx
+                vpx = cy - fy * (yc / depth)
+                un = upx / img_w
+                vn = vpx / img_h
+                px = aff.a * un + aff.c * vn + aff.tx
+                py = aff.b * un + aff.d * vn + aff.ty
                 if first_proj is None:
-                    first_proj = (px, py, float(p.z))
+                    first_proj = (px, py, depth)
                 if math.isfinite(px) and math.isfinite(py) and -2000.0 < px < 6000.0 and -2000.0 < py < 6000.0:
                     projected.append((px, py))
                     valid += 1
@@ -940,8 +973,10 @@ class DSHHello(toga.App):
                 self._ar_diag_at = now_diag
                 print(
                     f"AR diag: valid={valid}/{vcount} bbox=({min(xs):.0f},{min(ys):.0f})-({max(xs):.0f},{max(ys):.0f}) "
-                    f"first_raw={first_raw} first_proj={first_proj} edges={len(self._ar_edges) if self._ar_edges else 0} "
-                    f"view={float(view_size.width):.0f}x{float(view_size.height):.0f}",
+                    f"first_proj={first_proj} edges={len(self._ar_edges) if self._ar_edges else 0} "
+                    f"view={float(view_size.width):.0f}x{float(view_size.height):.0f} "
+                    f"K=({fx:.1f},{fy:.1f},{cx:.1f},{cy:.1f}) img=({img_w:.0f}x{img_h:.0f}) "
+                    f"camT=({q3.x:.2f},{q3.y:.2f},{q3.z:.2f}) aff=({aff.a:.3f},{aff.b:.3f},{aff.c:.3f},{aff.d:.3f},{aff.tx:.1f},{aff.ty:.1f})",
                     flush=True,
                 )
 
