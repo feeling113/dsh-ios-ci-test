@@ -1,7 +1,7 @@
 """
 DSH Hello - Briefcase/Toga iOS CI smoke test.
 
-- UI: Toga (BeeWare native widgets).
+- UI: Toga 0.6 native widgets (Pack uses margin / gap; `padding` no longer exists).
 - Also calls one iOS SDK API (UIDevice) through Rubicon-ObjC, to prove Python
   can reach the native SDK.
 """
@@ -26,11 +26,11 @@ def native_info() -> str:
 class DSHHello(toga.App):
     def startup(self):
         self.taps = 0
-        info = toga.Label(f"Native SDK: {native_info()}", style=Pack(padding=8))
-        self.status = toga.Label("Ready - tap the button.", style=Pack(padding=8))
-        button = toga.Button("Tap me (Python)", on_press=self.on_press, style=Pack(padding=8))
+        info = toga.Label(f"Native SDK: {native_info()}", style=Pack(margin=8))
+        self.status = toga.Label("Ready - tap the button.", style=Pack(margin=8))
+        button = toga.Button("Tap me (Python)", on_press=self.on_press, style=Pack(margin=8))
 
-        main_box = toga.Box(style=Pack(direction=COLUMN, padding=24))
+        main_box = toga.Box(style=Pack(direction=COLUMN, margin=24, gap=8))
         main_box.add(info)
         main_box.add(self.status)
         main_box.add(button)
