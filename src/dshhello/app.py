@@ -911,7 +911,7 @@ class DSHHello(toga.App):
         res = send_message(camera, b"imageResolution", restype=CGSize, argtypes=[])
         aff = send_message(
             frame,
-            b"displayTransformWithOrientation:viewportSize:",
+            b"displayTransformForOrientation:viewportSize:",
             c_long(1),
             view_size,
             restype=_Affine,
