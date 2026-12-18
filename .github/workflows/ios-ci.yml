@@ -1,0 +1,92 @@
+name: ios-ci
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Runner info
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Briefcase
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "briefcase==0.4.8"
+          briefcase --version
+
+      - name: Briefcase create iOS
+        run: briefcase create iOS
+
+      - name: Build unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Briefcase build tree"
+          find build -maxdepth 4 -type d | sort
+          echo "::endgroup::"
+
+          PROJ="$(find build -name '*.xcodeproj' -type d | head -n 1)"
+          echo "Xcode project: $PROJ"
+          test -n "$PROJ"
+
+          xcodebuild -list -json -project "$PROJ" > xclist.json || true
+          cat xclist.json
+          SCHEME="$(python3 - <<'PY'
+          import json
+          s = open("xclist.json", encoding="utf-8", errors="ignore").read()
+          i, j = s.find("{"), s.rfind("}")
+          d = json.loads(s[i:j+1])["project"]
+          lst = d.get("schemes") or d.get("targets") or []
+          print(lst[0] if lst else "")
+          PY
+          )"
+          echo "Scheme: $SCHEME"
+          test -n "$SCHEME"
+
+          xcodebuild \
+            -project "$PROJ" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          APP="$(find build/dd/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)"
+          echo "App bundle: $APP"
+          test -n "$APP"
+
+          rm -rf Payload dshhello-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qr dshhello-unsigned.ipa Payload
+          ls -lh dshhello-unsigned.ipa
+          unzip -l dshhello-unsigned.ipa | head -n 15
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dshhello-unsigned-ipa
+          path: dshhello-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
