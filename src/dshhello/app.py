@@ -419,6 +419,7 @@ class DSHHello(toga.App):
         try:
             self._analyze_frame(sample_buffer, now)
         except Exception as exc:
+            print(f"vision error: {exc!r}", flush=True)
             self._pending = {"error": repr(exc)}
             self._schedule_ui()
         finally:
@@ -449,9 +450,14 @@ class DSHHello(toga.App):
             except Exception:
                 cls_req = None
 
-        handler = VNImageRequestHandler.alloc().initWithCVPixelBuffer_orientation_options_(
-            pixel_buffer, 6, None  # 6 = CGImagePropertyOrientationRight（竖屏后置摄像头）
-        )
+        # initWithCVPixelBuffer:orientation:options: 的 CVPixelBufferRef 参数是
+        # ctypes 指针类型（LP___CVBuffer），需要按方法真实的 argtype 做 cast，
+        # 直接传 c_void_p/int 会报 "expected LP___CVBuffer instance"。
+        handler_alloc = VNImageRequestHandler.alloc()
+        init_bound = handler_alloc.initWithCVPixelBuffer_orientation_options_
+        pb_type = init_bound.method.method_argtypes[0]
+        pb_ptr = ctypes.cast(c_void_p(pixel_buffer), pb_type)
+        handler = init_bound(pb_ptr, 6, None)  # 6 = CGImagePropertyOrientationRight
         handler.performRequests_error_(requests, None)
 
         # 竖屏校正后的画面尺寸（后置摄像头原始帧为横屏）
