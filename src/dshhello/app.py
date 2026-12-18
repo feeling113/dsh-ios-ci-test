@@ -138,6 +138,11 @@ def _zh_object(identifier: str) -> str:
     return identifier or "未知"
 
 
+def _resolve(value):
+    """Class getters may be ObjC properties (wrapped instance) or zero-arg methods (ObjCBoundMethod)."""
+    return value() if callable(value) else value
+
+
 def _face_hint(bb, conf: float) -> tuple[str, bool]:
     """根据人脸框大小/位置给出中文提示。返回 (文本, 是否正常)。"""
     bw = float(bb.size.width)
@@ -216,8 +221,16 @@ class DSHHello(toga.App):
         H = float(bounds.size.height)
         self._W, self._H = W, H
 
+        ui_black = _resolve(UIColor.blackColor)
+        ui_white = _resolve(UIColor.whiteColor)
+        ui_clear = _resolve(UIColor.clearColor)
+        ui_green = _resolve(UIColor.systemGreenColor)
+        ui_yellow = _resolve(UIColor.systemYellowColor)
+        self._ui_black, self._ui_white, self._ui_clear = ui_black, ui_white, ui_clear
+        self._ui_green, self._ui_yellow = ui_green, ui_yellow
+
         root = UIView.alloc().initWithFrame_(bounds)
-        root.backgroundColor = UIColor.blackColor
+        root.backgroundColor = ui_black
         root.autoresizingMask = 18  # FlexibleWidth | FlexibleHeight
         uiwin.addSubview_(root)
         self._root_view = root
@@ -225,7 +238,7 @@ class DSHHello(toga.App):
         # 顶部标题
         header = UILabel.alloc().initWithFrame_(CGRectMake(12.0, 54.0, W - 24.0, 34.0))
         header.text = "AI 视觉识别 · 人脸 / 物体"
-        header.textColor = UIColor.whiteColor
+        header.textColor = ui_white
         header.backgroundColor = UIColor.colorWithRed_green_blue_alpha_(0.0, 0.0, 0.0, 0.55)
         header.textAlignment = 1  # NSTextAlignmentCenter
         header.font = UIFont.boldSystemFontOfSize_(16.0)
@@ -237,7 +250,7 @@ class DSHHello(toga.App):
         # 底部状态条
         status = UILabel.alloc().initWithFrame_(CGRectMake(12.0, H - 118.0, W - 24.0, 64.0))
         status.text = "正在启动摄像头…"
-        status.textColor = UIColor.whiteColor
+        status.textColor = ui_white
         status.backgroundColor = UIColor.colorWithRed_green_blue_alpha_(0.0, 0.0, 0.0, 0.55)
         status.textAlignment = 1
         status.numberOfLines = 0
@@ -248,16 +261,14 @@ class DSHHello(toga.App):
         self._status = status
 
         # 人脸标注框 / 中文标签（最多同时显示 4 张脸，复用对象）
-        self._cg_green = UIColor.systemGreenColor.CGColor
-        self._cg_yellow = UIColor.systemYellowColor.CGColor
-        self._ui_green = UIColor.systemGreenColor
-        self._ui_yellow = UIColor.systemYellowColor
+        self._cg_green = _resolve(ui_green.CGColor)
+        self._cg_yellow = _resolve(ui_yellow.CGColor)
 
         for _ in range(4):
             box = UIView.alloc().initWithFrame_(CGRectMake(0.0, 0.0, 2.0, 2.0))
             box.userInteractionEnabled = False
             box.hidden = True
-            box.backgroundColor = UIColor.clearColor
+            box.backgroundColor = ui_clear
             box.layer.borderWidth = 2.5
             box.layer.borderColor = self._cg_yellow
             box.layer.cornerRadius = 6.0
@@ -266,7 +277,7 @@ class DSHHello(toga.App):
             label = UILabel.alloc().initWithFrame_(CGRectMake(0.0, 0.0, 2.0, 22.0))
             label.userInteractionEnabled = False
             label.hidden = True
-            label.textColor = UIColor.blackColor
+            label.textColor = ui_black
             label.backgroundColor = self._ui_yellow
             label.font = UIFont.boldSystemFontOfSize_(13.0)
             label.textAlignment = 1
@@ -336,7 +347,7 @@ class DSHHello(toga.App):
 
     def _configure_rotation(self):
         try:
-            conn = self._preview.connection
+            conn = _resolve(self._preview.connection)
             if conn is not None:
                 try:
                     conn.videoRotationAngle = 90.0  # iOS 17+
@@ -379,7 +390,8 @@ class DSHHello(toga.App):
     def _run_on_main(self, func):
         try:
             self._pending_block = Block(func, None)
-            NSOperationQueue.mainQueue.addOperationWithBlock_(self._pending_block)
+            queue = _resolve(NSOperationQueue.mainQueue)
+            queue.addOperationWithBlock_(self._pending_block)
         except Exception as exc:
             print(f"run_on_main failed: {exc!r}", flush=True)
 
@@ -453,11 +465,11 @@ class DSHHello(toga.App):
         off_x, off_y = (W - disp_w) / 2.0, (H - disp_h) / 2.0
 
         faces = []
-        results = face_req.results
+        results = _resolve(face_req.results)
         if results is not None:
             for obs in results:
-                bb = obs.boundingBox
-                conf = float(obs.confidence)
+                bb = _resolve(obs.boundingBox)
+                conf = float(_resolve(obs.confidence))
                 bx = float(bb.origin.x)
                 by = float(bb.origin.y)
                 bw = float(bb.size.width)
@@ -472,11 +484,11 @@ class DSHHello(toga.App):
         obj_text = None
         if cls_req is not None:
             try:
-                cres = cls_req.results
-                if cres is not None and int(cres.count) > 0:
+                cres = _resolve(cls_req.results)
+                if cres is not None and int(_resolve(cres.count)) > 0:
                     top = cres[0]
-                    ident = str(top.identifier)
-                    conf = float(top.confidence)
+                    ident = str(_resolve(top.identifier))
+                    conf = float(_resolve(top.confidence))
                     obj_text = f"物体: {_zh_object(ident)} {int(round(conf * 100))}%"
                     self._last_object = obj_text
                 else:
