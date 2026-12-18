@@ -747,8 +747,10 @@ class DSHHello(toga.App):
             anchors = _resolve(frame.anchors)
             if anchors is not None:
                 for a in anchors:
+                    # 不依赖 isKindOfClass_（异常会被吞掉导致永远找不到人脸锚点）；
+                    # 直接探测 ARFaceAnchor 独有的 geometry 属性。
                     try:
-                        if a.isKindOfClass_(ARFaceAnchor):
+                        if _resolve(a.geometry) is not None:
                             face_anchor = a
                             break
                     except Exception:
@@ -820,13 +822,19 @@ class DSHHello(toga.App):
         c0, c1, c2, c3 = m.c0, m.c1, m.c2, m.c3
 
         projected = []
-        proj = _Simd3(0.0, 0.0, 0.0, 0.0)
+        valid = 0
+        first_err = None
+        first_raw = None
+        first_proj = None
         for i in range(vcount):
-            v = verts[i]
-            wx = c0.x * v.x + c1.x * v.y + c2.x * v.z + c3.x
-            wy = c0.y * v.x + c1.y * v.y + c2.y * v.z + c3.y
-            wz = c0.z * v.x + c1.z * v.y + c2.z * v.z + c3.z
             try:
+                v = verts[i]
+                vx, vy, vz = float(v.x), float(v.y), float(v.z)
+                if i == 0:
+                    first_raw = (vx, vy, vz)
+                wx = c0.x * vx + c1.x * vy + c2.x * vz + c3.x
+                wy = c0.y * vx + c1.y * vy + c2.y * vz + c3.y
+                wz = c0.z * vx + c1.z * vy + c2.z * vz + c3.z
                 p = send_message(
                     camera,
                     b"projectPoint:orientation:viewportSize:",
@@ -837,15 +845,33 @@ class DSHHello(toga.App):
                     argtypes=[_Simd3, c_long, CGSize],
                 )
                 px, py = float(p.x), float(p.y)
+                if first_proj is None:
+                    first_proj = (px, py, float(p.z))
                 if math.isfinite(px) and math.isfinite(py) and -2000.0 < px < 6000.0 and -2000.0 < py < 6000.0:
                     projected.append((px, py))
+                    valid += 1
                 else:
                     projected.append(None)
-            except Exception:
+            except Exception as exc:
+                if first_err is None:
+                    first_err = repr(exc)
                 projected.append(None)
 
         if self._ar_edges is None:
             self._ar_edges = self._ar_build_edges(geom)
+
+        if valid == 0:
+            now_diag = time.monotonic()
+            msg = (
+                f"AR 投影 0/{vcount} 点: 首顶点={first_raw} 首投影={first_proj} "
+                f"错误={first_err} 边={len(self._ar_edges) if self._ar_edges else 0} "
+                f"视图={float(view_size.width):.0f}x{float(view_size.height):.0f}"
+            )
+            if now_diag - getattr(self, "_ar_diag_at", 0.0) > 1.5:
+                self._ar_diag_at = now_diag
+                print(msg, flush=True)
+                self._ar_show_status(msg[:150])
+            return
 
         # 画线框：眼睛、眉毛、嘴唇附近的顶点密度更高，轮廓自然更细
         path = _resolve(UIBezierPath.bezierPath)
@@ -863,6 +889,14 @@ class DSHHello(toga.App):
         if has_any and self._ar_mesh_layer is not None:
             self._ar_mesh_layer.path = _resolve(path.CGPath)
             self._ar_mesh_layer.hidden = False
+        else:
+            now_diag = time.monotonic()
+            if now_diag - getattr(self, "_ar_diag_at", 0.0) > 1.5:
+                self._ar_diag_at = now_diag
+                msg = f"AR 网格未绘制: 顶点={vcount} 有效投影={valid} 边={len(self._ar_edges) if self._ar_edges else 0}"
+                print(msg, flush=True)
+                self._ar_show_status(msg)
+            return
 
         # blendShapes 表情
         expr_text = "自然"
