@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Runner info
         run: |
@@ -21,7 +21,7 @@ jobs:
           xcode-select -p
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -34,48 +34,62 @@ jobs:
       - name: Briefcase create iOS
         run: briefcase create iOS
 
-      - name: Build unsigned IPA
+      - name: Inspect generated Xcode project
         shell: bash
         run: |
           set -euo pipefail
-          echo "::group::Briefcase build tree"
+          echo "::group::build tree"
           find build -maxdepth 4 -type d | sort
           echo "::endgroup::"
 
-          PROJ="$(find build -name '*.xcodeproj' -type d | head -n 1)"
-          echo "Xcode project: $PROJ"
+          PROJ="$(find build -name '*.xcodeproj' -type d -print -quit)"
+          echo "PROJ=$PROJ"
           test -n "$PROJ"
+          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
 
-          xcodebuild -list -json -project "$PROJ" > xclist.json || true
+          xcodebuild -list -json -project "$PROJ" > xclist.json 2> xclist.err || true
+          cat xclist.err
           cat xclist.json
-          SCHEME="$(python3 - <<'PY'
-          import json
+
+          python3 - <<'PY'
+          import json, os
           s = open("xclist.json", encoding="utf-8", errors="ignore").read()
           i, j = s.find("{"), s.rfind("}")
           d = json.loads(s[i:j+1])["project"]
-          lst = d.get("schemes") or d.get("targets") or []
-          print(lst[0] if lst else "")
+          targets = d.get("targets") or []
+          print("targets:", targets)
+          if not targets:
+              raise SystemExit("no targets found")
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("TARGET=%s\n" % targets[0])
           PY
-          )"
-          echo "Scheme: $SCHEME"
-          test -n "$SCHEME"
 
+      - name: Build unsigned app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
           xcodebuild \
             -project "$PROJ" \
-            -scheme "$SCHEME" \
+            -target "$TARGET" \
             -configuration Release \
             -sdk iphoneos \
-            -destination "generic/platform=iOS" \
-            -derivedDataPath build/dd \
+            SYMROOT="$PWD/out" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
             build
 
-          APP="$(find build/dd/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)"
-          echo "App bundle: $APP"
+          APP="$(find out/Release-iphoneos -maxdepth 1 -name '*.app' -print -quit)"
+          echo "APP=$APP"
           test -n "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
 
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
           rm -rf Payload dshhello-unsigned.ipa
           mkdir Payload
           cp -R "$APP" Payload/
