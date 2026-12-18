@@ -18,90 +18,45 @@ jobs:
           sw_vers
           uname -m
           xcodebuild -version
-          xcode-select -p
+          swift --version
 
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
-      - name: Install Briefcase
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install "briefcase==0.4.8"
-          briefcase --version
-
-      - name: Briefcase create iOS
-        run: briefcase create iOS
-
-      - name: Inspect generated Xcode project
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::build tree"
-          find build -maxdepth 4 -type d | sort
-          echo "::endgroup::"
-
-          PROJ="$(find build -name '*.xcodeproj' -type d -print -quit)"
-          echo "PROJ=$PROJ"
-          test -n "$PROJ"
-          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
-
-          xcodebuild -list -json -project "$PROJ" > xclist.json 2> xclist.err || true
-          cat xclist.err
-          cat xclist.json
-
-          python3 - <<'PY'
-          import json, os
-          s = open("xclist.json", encoding="utf-8", errors="ignore").read()
-          i, j = s.find("{"), s.rfind("}")
-          d = json.loads(s[i:j+1])["project"]
-          targets = d.get("targets") or []
-          print("targets:", targets)
-          if not targets:
-              raise SystemExit("no targets found")
-          with open(os.environ["GITHUB_ENV"], "a") as f:
-              f.write("TARGET=%s\n" % targets[0])
-          PY
+      - name: Generate Xcode project
+        run: xcodegen generate
 
       - name: Build unsigned app
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p out
           xcodebuild \
-            -project "$PROJ" \
-            -target "$TARGET" \
+            -project DSHVision.xcodeproj \
+            -scheme DSHVision \
             -configuration Release \
             -sdk iphoneos \
-            SYMROOT="$PWD/out" \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/dd \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="-" \
-            EXPANDED_CODE_SIGN_IDENTITY="-" \
-            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            CODE_SIGN_IDENTITY="" \
             build
 
-          APP="$(find out/Release-iphoneos -maxdepth 1 -name '*.app' -print -quit)"
+          APP="$(find build/dd/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -print -quit)"
           echo "APP=$APP"
           test -n "$APP"
-          echo "APP=$APP" >> "$GITHUB_ENV"
 
-      - name: Package unsigned IPA
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf Payload dshhello-unsigned.ipa
+          rm -rf Payload dshvision-unsigned.ipa
           mkdir Payload
           cp -R "$APP" Payload/
-          zip -qr dshhello-unsigned.ipa Payload
-          ls -lh dshhello-unsigned.ipa
-          unzip -l dshhello-unsigned.ipa | head -n 15
+          zip -qr dshvision-unsigned.ipa Payload
+          ls -lh dshvision-unsigned.ipa
+          unzip -l dshvision-unsigned.ipa | head -n 15
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dshhello-unsigned-ipa
-          path: dshhello-unsigned.ipa
+          name: dshvision-unsigned-ipa
+          path: dshvision-unsigned.ipa
           if-no-files-found: error
           retention-days: 14

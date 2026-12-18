@@ -1,0 +1,36 @@
+name: DSHVision
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  DSHVision:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: DSHVision
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: DSH 视觉
+        CFBundleShortVersionString: "0.3.0"
+        CFBundleVersion: "1"
+        NSCameraUsageDescription: "用于实时人脸网格追踪、人脸关键点与物体识别，画面仅在设备本地处理。"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.dshvision
+        PRODUCT_NAME: DSHVision
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
