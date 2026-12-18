@@ -2,7 +2,7 @@
 [tool.briefcase]
 project_name = "dsh-ios-ci-test"
 bundle = "com.example"
-version = "0.0.5"
+version = "0.1.0"
 url = "https://example.com/dshhello"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
@@ -12,7 +12,7 @@ authors = [
 
 [tool.briefcase.app.dshhello]
 formal_name = "DSH Hello"
-description = "DSH Hello: live camera AI vision (faces + objects) demo"
+description = "DSH Hello: camera switch, face landmarks overlay, FPS meter"
 long_description = """More details about the app should go here.
 """
 sources = [
