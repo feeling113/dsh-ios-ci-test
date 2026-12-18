@@ -2,7 +2,7 @@
 [tool.briefcase]
 project_name = "dsh-ios-ci-test"
 bundle = "com.example"
-version = "0.0.2"
+version = "0.0.3"
 url = "https://example.com/dshhello"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
@@ -12,7 +12,7 @@ authors = [
 
 [tool.briefcase.app.dshhello]
 formal_name = "DSH Hello"
-description = "DSH iOS GitHub Actions smoke test"
+description = "DSH Hello: live camera AI vision (faces + objects) demo"
 long_description = """More details about the app should go here.
 """
 sources = [
@@ -27,6 +27,8 @@ requires = [
 test_requires = [
     "pytest",
 ]
+
+permission = { camera = "用于实时检测人脸和识别物体，画面仅在设备本地处理。" }
 
 [tool.briefcase.app.dshhello.macOS]
 requires = [

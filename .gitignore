@@ -69,3 +69,8 @@ logs/
 .gen/
 .gen2/
 
+
+# downloaded / built IPA artifacts
+IPA/
+*.ipa
+
